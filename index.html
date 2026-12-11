@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Vistoria de Alojamentos - AGR Botelho</title>
+  <link rel="manifest" href="manifest.json" />
+  <meta name="theme-color" content="#1e3a8a" />
+  <style>
+    :root {
+      --primary: #1e3a8a;
+      --primary-dark: #172554;
+      --accent: #f59e0b;
+      --bg: #f1f5f9;
+      --card: #ffffff;
+      --text: #0f172a;
+      --muted: #64748b;
+      --success: #16a34a;
+      --danger: #dc2626;
+      --warning: #d97706;
+      --border: #cbd5e1;
+    }
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding-bottom: 80px; }
+
+    /* Barra Superior */
+    header {
+      background: var(--primary);
+      color: #fff;
+      padding: 12px 16px;
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.15);
+    }
+    .header-top { display: flex; justify-content: space-between; align-items: center; }
+    .header-title { font-weight: 700; font-size: 1rem; }
+    .header-sub { font-size: 0.75rem; opacity: 0.85; }
+    .net-badge {
+      font-size: 0.75rem;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: rgba(255,255,255,0.15);
+    }
+    .net-online { background: #15803d; }
+    .net-offline { background: #b45309; }
+
+    /* Container & Cards */
+    .container { max-width: 720px; margin: 0 auto; padding: 14px; }
+    .card {
+      background: var(--card);
+      border-radius: 12px;
+      padding: 16px;
+      margin-bottom: 14px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+      border: 1px solid #e2e8f0;
+    }
+    .card h2 { margin: 0 0 12px; font-size: 1.05rem; color: var(--primary); }
+    .hidden { display: none !important; }
+
+    /* Inputs & Botões */
+    label { display: block; font-size: 0.82rem; font-weight: 600; margin-bottom: 4px; color: #334155; }
+    input, select, textarea {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 0.95rem;
+      margin-bottom: 12px;
+      background: #fff;
+    }
+    input[readonly] { background: #f8fafc; color: #475569; font-weight: 500; }
+    button {
+      width: 100%;
+      padding: 12px;
+      border: none;
+      border-radius: 8px;
+      font-weight: 700;
+      font-size: 0.95rem;
+      cursor: pointer;
+      transition: 0.15s;
+    }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-primary:active { background: var(--primary-dark); }
+    .btn-success { background: var(--success); color: #fff; }
+    .btn-warning { background: var(--warning); color: #fff; }
+    .btn-outline { background: transparent; border: 1px solid var(--border); color: var(--text); }
+    .btn-sm { padding: 7px 10px; font-size: 0.8rem; width: auto; }
+
+    /* Preview de Foto */
+    .photo-box {
+      border: 2px dashed var(--border);
+      border-radius: 10px;
+      padding: 14px;
+      text-align: center;
+      margin-bottom: 12px;
+      background: #f8fafc;
+    }
+    .photo-preview {
+      max-width: 100%;
+      max-height: 220px;
+      border-radius: 8px;
+      margin-top: 8px;
+      display: block;
+      margin-left: auto;
+      margin-right: auto;
+    }
+
+    /* Checklist Item */
+    .item-card { border-left: 4px solid var(--border); }
+    .item-card.status-C { border-left-color: var(--success); }
+    .item-card.status-NC { border-left-color: var(--danger); }
+    .item-card.status-NA { border-left-color: var(--muted); }
+
+    .item-meta { font-size: 0.75rem; font-weight: 700; color: var(--primary); text-transform: uppercase; margin-bottom: 4px; }
+    .item-title { font-size: 0.96rem; font-weight: 700; margin-bottom: 6px; }
+    .item-criterio { font-size: 0.84rem; color: #475569; margin-bottom: 8px; }
+    .legal-box {
+      background: #eff6ff;
+      border: 1px solid #bfdbfe;
+      color: #1e40af;
+      font-size: 0.78rem;
+      padding: 8px 10px;
+      border-radius: 6px;
+      margin-bottom: 10px;
+    }
+
+    /* Botões C / NC / NA */
+    .btn-group { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-bottom: 8px; }
+    .choice-btn {
+      padding: 10px;
+      border: 2px solid var(--border);
+      background: #fff;
+      color: var(--text);
+      font-weight: 800;
+      border-radius: 8px;
+    }
+    .choice-btn.active-C { background: var(--success); color: #fff; border-color: var(--success); }
+    .choice-btn.active-NC { background: var(--danger); color: #fff; border-color: var(--danger); }
+    .choice-btn.active-NA { background: #475569; color: #fff; border-color: #475569; }
+
+    .legenda-box {
+      font-size: 0.8rem;
+      font-weight: 600;
+      padding: 6px 10px;
+      border-radius: 6px;
+      margin-bottom: 10px;
+    }
+    .legenda-C { background: #dcfce7; color: #166534; }
+    .legenda-NC { background: #fee2e2; color: #991b1b; }
+    .legenda-NA { background: #e2e8f0; color: #334155; }
+
+    .nc-panel {
+      background: #fef2f2;
+      border: 1px solid #fecaca;
+      border-radius: 8px;
+      padding: 12px;
+      margin-top: 8px;
+    }
+
+    /* Barra de Progresso */
+    .progress-wrap { background: #e2e8f0; border-radius: 999px; height: 10px; overflow: hidden; margin: 8px 0; }
+    .progress-bar { background: var(--success); height: 100%; width: 0%; transition: width 0.2s; }
+
+    /* Barra Fixa Inferior */
+    .bottom-bar {
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      background: #fff;
+      border-top: 1px solid var(--border);
+      padding: 10px 14px;
+      display: flex;
+      gap: 10px;
+      z-index: 90;
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="header-top">
+    <div>
+      <div class="header-title">AGR Botelho Engenharia</div>
+      <div class="header-sub" id="userInfoHeader">Vistoria de Alojamentos</div>
+    </div>
+    <span id="netStatus" class="net-badge net-online">🟢 Online</span>
+  </div>
+</header>
+
+<div class="container">
+
+  <!-- TELA 1: LOGIN -->
+  <div id="viewLogin" class="card">
+    <h2>Acesso do Vistoriador</h2>
+    <p style="font-size:0.84rem; color:var(--muted); margin-top:0;">
+      Entre com seu login e senha da obra. Após o primeiro acesso, o app funciona 100% offline.
+    </p>
+    <label>Login</label>
+    <input type="text" id="inputLogin" placeholder="Ex: obra44" autocomplete="username" />
+    <label>Senha</label>
+    <input type="password" id="inputSenha" placeholder="Digite sua senha" autocomplete="current-password" />
+    <button class="btn-primary" id="btnLogin" onclick="fazerLogin()">Entrar e Sincronizar Base</button>
+    <p id="loginMsg" style="font-size:0.85rem; color:var(--danger); margin-top:10px;"></p>
+  </div>
+
+  <!-- TELA 2: PAINEL & FILA OFFLINE -->
+  <div id="viewHome" class="hidden">
+    <div id="cardFilaOffline" class="card hidden" style="border-left: 4px solid var(--warning);">
+      <h2 style="color: var(--warning);">⏳ Vistorias Aguardando Envio (<span id="qtdPendentes">0</span>)</h2>
+      <p style="font-size:0.83rem; margin:0 0 10px;">
+        Salvas localmente no celular. Assim que houver internet, envie para a planilha.
+      </p>
+      <button class="btn-warning" id="btnSincronizarFila" onclick="sincronizarFila()">Sincronizar Agora</button>
+    </div>
+
+    <div class="card">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+        <h2 style="margin:0;">Nova Vistoria</h2>
+        <button class="btn-outline btn-sm" onclick="sair()">Sair</button>
+      </div>
+
+      <label>Selecione o Alojamento Permitido *</label>
+      <select id="selectAlojamento" onchange="preencherCabecalhoAlojamento()">
+        <option value="">-- Selecione --</option>
+      </select>
+
+      <label>Obra</label>
+      <input type="text" id="cabObra" readonly />
+
+      <label>Endereço do Alojamento</label>
+      <input type="text" id="cabEndereco" readonly />
+
+      <label>Município / UF</label>
+      <input type="text" id="cabMunicipio" readonly />
+
+      <label>Engenheiro Responsável</label>
+      <input type="text" id="cabEngenheiro" readonly />
+
+      <label>Nº Alojados / Quartos</label>
+      <input type="text" id="cabAlojados" placeholder="Ex: 18 alojados / 6 quartos" />
+
+      <label>Nome do Responsável pela Inspeção *</label>
+      <input type="text" id="cabInspetor" placeholder="Digite seu nome completo" />
+
+      <!-- TRAVA DA FOTO FRONTAL OBRIGATÓRIA -->
+      <div class="photo-box">
+        <label style="color:var(--primary); font-size:0.9rem;">📷 Foto Frontal Externa do Alojamento (Obrigatória) *</label>
+        <p style="font-size:0.78rem; color:var(--muted); margin:4px 0 10px;">
+          É obrigatório registrar a fachada externa antes de liberar os 93 itens do checklist.
+        </p>
+        <input type="file" id="inputFotoFrontal" accept="image/*" capture="environment" onchange="capturarFotoFrontal(event)" />
+        <img id="previewFotoFrontal" class="photo-preview hidden" />
+      </div>
+
+      <button class="btn-primary" onclick="iniciarChecklist()">Iniciar Checklist (93 Itens) →</button>
+    </div>
+  </div>
+
+  <!-- TELA 3: CHECKLIST DOS 93 ITENS -->
+  <div id="viewChecklist" class="hidden">
+    <div class="card" style="position:sticky; top:58px; z-index:80; padding:12px 16px;">
+      <div style="display:flex; justify-content:space-between; font-size:0.82rem; font-weight:700;">
+        <span id="txtProgresso">Respondidos: 0 / 93</span>
+        <span id="txtResumoNC" style="color:var(--danger);">NC: 0</span>
+      </div>
+      <div class="progress-wrap">
+        <div id="progressBar" class="progress-bar"></div>
+      </div>
+      <div style="display:flex; gap:8px; margin-top:8px;">
+        <select id="filtroTema" style="margin:0; padding:6px 8px; font-size:0.82rem;" onchange="renderizarItens()">
+          <option value="TODOS">Todos os Temas</option>
+          <option value="PENDENTES">⏳ Apenas Não Respondidos</option>
+          <option value="NC">❌ Apenas Não Conformidades (NC)</option>
+        </select>
+        <button class="btn-outline btn-sm" onclick="voltarCabecalho()">Cabeçalho</button>
+      </div>
+    </div>
+
+    <div id="listaItensContainer"></div>
+
+    <div class="card">
+      <h2>Encerramento da Vistoria</h2>
+      <label>Assinatura / Nome de Confirmação do Vistoriador *</label>
+      <input type="text" id="cabAssinatura" placeholder="Digite seu nome para validar a inspeção" />
+      <button class="btn-success" onclick="finalizarVistoria()">✅ Concluir e Salvar Vistoria</button>
+    </div>
+  </div>
+
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>
