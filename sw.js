@@ -1,4 +1,4 @@
-const CACHE_NAME = 'vistoria-agr-v1';
+const CACHE_NAME = 'vistoria-agr-v3';
 const ASSETS = [
   './',
   './index.html',

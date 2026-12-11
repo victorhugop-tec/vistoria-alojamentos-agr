@@ -1,14 +1,13 @@
 const API_URL = 'https://script.google.com/macros/s/AKfycbxtkblxWePoSagq6MQDYucdrSfA915tqlT4um8gkO2QWQnmsmeQpQTUruJj76tKxort/exec';
 
-// Estado em memória
 let db = null;
 let usuarioAtual = null;
 let alojamentosBase = [];
 let itensBase = [];
 let vistoriaAtual = null;
-let respostasAtuais = {}; // chave: Item_Num
+let respostasAtuais = {};
+let cacheAdmin = { vistorias: [], usuarios: [], alojamentos: [] };
 
-// Inicialização
 window.addEventListener('DOMContentLoaded', async () => {
   registrarServiceWorker();
   atualizarStatusRede();
@@ -37,7 +36,7 @@ function atualizarStatusRede() {
   }
 }
 
-/* ================= INDEXED DB (ARMAZENAMENTO OFFLINE) ================= */
+/* ================= INDEXED DB ================= */
 function abrirIndexedDB() {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open('VistoriaAGR_DB', 1);
@@ -86,7 +85,7 @@ function removerDaFila(id) {
   });
 }
 
-/* ================= AUTENTICAÇÃO E CACHE BASE ================= */
+/* ================= LOGIN E SESSÃO ================= */
 async function fazerLogin() {
   const login = document.getElementById('inputLogin').value.trim().toLowerCase();
   const senha = document.getElementById('inputSenha').value.trim();
@@ -102,11 +101,10 @@ async function fazerLogin() {
   btn.disabled = true;
   btn.textContent = 'Conectando...';
 
-  // Tenta autenticar online e baixar base atualizada
   if (navigator.onLine) {
     try {
       const url = `${API_URL}?action=login&login=${encodeURIComponent(login)}&senha=${encodeURIComponent(senha)}`;
-      const res = await fetch(url);
+      const res = await fetch(url, { redirect: 'follow' });
       const data = await res.json();
 
       if (data.status !== 'ok') {
@@ -124,17 +122,18 @@ async function fazerLogin() {
       await salvarStore('config', { key: 'alojamentos', value: alojamentosBase });
       await salvarStore('config', { key: 'itensBase', value: itensBase });
 
+      configurarInterfacePorPerfil();
       abrirTelaHome();
     } catch (err) {
       msg.textContent = 'Erro de conexão com a planilha. Verifique sua internet.';
     }
   } else {
-    // Autenticação offline usando cache local anterior
     const sessaoSalva = await lerStore('config', 'sessao');
     if (sessaoSalva && sessaoSalva.login === login && sessaoSalva.senhaCache === senha) {
       usuarioAtual = sessaoSalva;
       alojamentosBase = (await lerStore('config', 'alojamentos')) || [];
       itensBase = (await lerStore('config', 'itensBase')) || [];
+      configurarInterfacePorPerfil();
       abrirTelaHome();
     } else {
       msg.textContent = 'Sem internet. É necessário fazer o primeiro login conectado.';
@@ -151,7 +150,32 @@ async function restaurarSessaoLocal() {
     usuarioAtual = sessaoSalva;
     alojamentosBase = (await lerStore('config', 'alojamentos')) || [];
     itensBase = (await lerStore('config', 'itensBase')) || [];
+    configurarInterfacePorPerfil();
     abrirTelaHome();
+
+    if (navigator.onLine && sessaoSalva.senhaCache) {
+      try {
+        const url = `${API_URL}?action=login&login=${encodeURIComponent(sessaoSalva.login)}&senha=${encodeURIComponent(sessaoSalva.senhaCache)}`;
+        const res = await fetch(url, { redirect: 'follow' });
+        const data = await res.json();
+        if (data.status === 'ok') {
+          alojamentosBase = data.alojamentos || [];
+          itensBase = data.itensBase || [];
+          await salvarStore('config', { key: 'alojamentos', value: alojamentosBase });
+          await salvarStore('config', { key: 'itensBase', value: itensBase });
+          abrirTelaHome();
+        }
+      } catch (e) {}
+    }
+  }
+}
+
+function configurarInterfacePorPerfil() {
+  const nav = document.getElementById('adminNav');
+  if (usuarioAtual && (usuarioAtual.acessoTotal || String(usuarioAtual.perfil).toLowerCase() === 'administrador')) {
+    nav.classList.remove('hidden');
+  } else {
+    nav.classList.add('hidden');
   }
 }
 
@@ -159,16 +183,20 @@ async function sair() {
   if (!confirm('Deseja encerrar a sessão atual?')) return;
   await salvarStore('config', { key: 'sessao', value: null });
   usuarioAtual = null;
-  document.getElementById('viewHome').classList.add('hidden');
-  document.getElementById('viewChecklist').classList.add('hidden');
+  document.getElementById('adminNav').classList.add('hidden');
+  esconderTodasTelas();
   document.getElementById('viewLogin').classList.remove('hidden');
 }
 
-function abrirTelaHome() {
-  document.getElementById('viewLogin').classList.add('hidden');
-  document.getElementById('viewChecklist').classList.add('hidden');
-  document.getElementById('viewHome').classList.remove('hidden');
+function esconderTodasTelas() {
+  ['viewLogin', 'viewHome', 'viewChecklist', 'viewAdminRelatorios', 'viewAdminObras', 'viewAdminUsuarios'].forEach(id => {
+    document.getElementById(id).classList.add('hidden');
+  });
+}
 
+function abrirTelaHome() {
+  esconderTodasTelas();
+  document.getElementById('viewHome').classList.remove('hidden');
   document.getElementById('userInfoHeader').textContent =
     `Usuário: ${usuarioAtual.login.toUpperCase()} (${usuarioAtual.perfil})`;
 
@@ -181,7 +209,6 @@ function abrirTelaHome() {
     sel.appendChild(opt);
   });
 
-  // Limpa formulário para nova vistoria
   vistoriaAtual = {
     ID_Vistoria: 'VIST-' + Date.now(),
     Foto_Frontal_Externa: ''
@@ -190,6 +217,258 @@ function abrirTelaHome() {
   document.getElementById('inputFotoFrontal').value = '';
 }
 
+/* ================= NAVEGAÇÃO E FUNÇÕES DO ADMINISTRADOR ================= */
+function alternarAbaAdmin(aba) {
+  ['tabVistoria', 'tabRelatorios', 'tabObras', 'tabUsuarios'].forEach(id => {
+    document.getElementById(id).classList.remove('active');
+  });
+
+  if (aba === 'vistoria') {
+    document.getElementById('tabVistoria').classList.add('active');
+    abrirTelaHome();
+  } else if (aba === 'relatorios') {
+    document.getElementById('tabRelatorios').classList.add('active');
+    esconderTodasTelas();
+    document.getElementById('viewAdminRelatorios').classList.remove('hidden');
+    carregarPainelAdmin();
+  } else if (aba === 'obras') {
+    document.getElementById('tabObras').classList.add('active');
+    esconderTodasTelas();
+    document.getElementById('viewAdminObras').classList.remove('hidden');
+    carregarPainelAdmin();
+  } else if (aba === 'usuarios') {
+    document.getElementById('tabUsuarios').classList.add('active');
+    esconderTodasTelas();
+    document.getElementById('viewAdminUsuarios').classList.remove('hidden');
+    carregarPainelAdmin();
+  }
+}
+
+async function carregarPainelAdmin() {
+  if (!navigator.onLine) {
+    alert('Conecte-se à internet para gerenciar obras, usuários e visualizar os PDFs.');
+    return;
+  }
+
+  try {
+    const url = `${API_URL}?action=admin_dados&login=${encodeURIComponent(usuarioAtual.login)}&senha=${encodeURIComponent(usuarioAtual.senhaCache)}`;
+    const res = await fetch(url, { redirect: 'follow' });
+    const data = await res.json();
+
+    if (data.status !== 'ok') {
+      alert(data.message || 'Erro ao carregar dados administrativos.');
+      return;
+    }
+
+    cacheAdmin = {
+      vistorias: data.vistorias || [],
+      usuarios: data.usuarios || [],
+      alojamentos: data.alojamentos || []
+    };
+    alojamentosBase = cacheAdmin.alojamentos;
+
+    renderizarVistoriasAdmin();
+    renderizarAlojamentosAdmin();
+    renderizarUsuariosAdmin();
+  } catch (e) {
+    alert('Erro de comunicação ao buscar dados administrativos.');
+  }
+}
+
+function renderizarVistoriasAdmin() {
+  const container = document.getElementById('listaVistoriasAdmin');
+  const termo = (document.getElementById('filtroVistoriasAdmin').value || '').toLowerCase();
+
+  const filtradas = cacheAdmin.vistorias.filter(v =>
+    String(v.Obra).toLowerCase().includes(termo) ||
+    String(v.ID_Alojamento).toLowerCase().includes(termo) ||
+    String(v.Responsavel_Inspecao).toLowerCase().includes(termo)
+  );
+
+  if (filtradas.length === 0) {
+    container.innerHTML = '<p style="color:var(--muted); font-size:0.85rem;">Nenhuma vistoria encontrada.</p>';
+    return;
+  }
+
+  container.innerHTML = filtradas.map(v => `
+    <div class="list-row">
+      <div class="list-row-info">
+        <strong>${v.Obra} • ${v.ID_Alojamento}</strong><br/>
+        <span>Inspetor: ${v.Responsavel_Inspecao}</span><br/>
+        <span style="color:var(--muted); font-size:0.78rem;">${v.Data_Hora} • ${v.Municipio_UF || ''}</span>
+      </div>
+      <div>
+        ${v.Link_PDF
+          ? `<a href="${v.Link_PDF}" target="_blank" class="btn-success btn-sm">📄 Abrir PDF</a>`
+          : `<button class="btn-warning btn-sm" onclick="gerarPdfSobDemanda('${v.ID_Vistoria}', this)">Gerar PDF</button>`
+        }
+      </div>
+    </div>
+  `).join('');
+}
+
+async function gerarPdfSobDemanda(idVistoria, btn) {
+  btn.disabled = true;
+  btn.textContent = 'Gerando...';
+  try {
+    const res = await fetch(API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ action: 'admin_gerar_pdf', idVistoria: idVistoria })
+    });
+    const json = await res.json();
+    if (json.status === 'ok' && json.pdfUrl) {
+      await carregarPainelAdmin();
+      window.open(json.pdfUrl, '_blank');
+    } else {
+      alert('Erro ao gerar PDF: ' + (json.message || ''));
+      btn.disabled = false;
+      btn.textContent = 'Gerar PDF';
+    }
+  } catch (e) {
+    alert('Falha na rede ao gerar PDF.');
+    btn.disabled = false;
+    btn.textContent = 'Gerar PDF';
+  }
+}
+
+function renderizarAlojamentosAdmin() {
+  const container = document.getElementById('listaAlojamentosAdmin');
+  if (cacheAdmin.alojamentos.length === 0) {
+    container.innerHTML = '<p style="color:var(--muted); font-size:0.85rem;">Nenhum alojamento cadastrado.</p>';
+    return;
+  }
+
+  container.innerHTML = cacheAdmin.alojamentos.map(a => `
+    <div class="list-row">
+      <div class="list-row-info">
+        <strong>${a.Obra}</strong> — ${a.ID_Alojamento}<br/>
+        <span style="font-size:0.8rem;">${a.Endereco_Alojamento || a.Endereco || ''} (${a.Municipio_UF || ''})</span><br/>
+        <span style="color:var(--muted); font-size:0.76rem;">Eng.: ${a.Engenheiro_Responsavel || '-'} • Cap.: ${a.Num_Alojados_Quartos || '-'}</span>
+      </div>
+    </div>
+  `).join('');
+}
+
+async function salvarAlojamentoAdmin() {
+  const dados = {
+    Obra: document.getElementById('admObra').value.trim(),
+    ID_Alojamento: document.getElementById('admIdAloj').value.trim().toUpperCase(),
+    Endereco_Alojamento: document.getElementById('admEndereco').value.trim(),
+    Municipio_UF: document.getElementById('admMunicipio').value.trim(),
+    Engenheiro_Responsavel: document.getElementById('admEngenheiro').value.trim(),
+    Num_Alojados_Quartos: document.getElementById('admCapacidade').value.trim()
+  };
+
+  if (!dados.Obra || !dados.ID_Alojamento || !dados.Endereco_Alojamento) {
+    alert('Preencha pelo menos Obra, Código do Alojamento e Endereço.');
+    return;
+  }
+
+  const btn = document.getElementById('btnSalvarAlojAdmin');
+  btn.disabled = true;
+  btn.textContent = 'Salvando...';
+
+  try {
+    const res = await fetch(API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({
+        action: 'admin_salvar_alojamento',
+        adminLogin: usuarioAtual.login,
+        adminSenha: usuarioAtual.senhaCache,
+        dados: dados
+      })
+    });
+    const json = await res.json();
+    alert(json.message);
+    if (json.status === 'ok') {
+      ['admObra', 'admIdAloj', 'admEndereco', 'admMunicipio', 'admEngenheiro', 'admCapacidade'].forEach(id => document.getElementById(id).value = '');
+      await carregarPainelAdmin();
+    }
+  } catch (e) {
+    alert('Erro ao salvar obra/alojamento.');
+  }
+
+  btn.disabled = false;
+  btn.textContent = '+ Salvar Obra / Alojamento';
+}
+
+function toggleVinculoAdmin() {
+  const perfil = document.getElementById('admUserPerfil').value;
+  document.getElementById('boxVinculoObra').style.display = (perfil === 'Administrador') ? 'none' : 'block';
+}
+
+function renderizarUsuariosAdmin() {
+  // Popula select de Obras e Alojamentos disponíveis para vínculo
+  const sel = document.getElementById('admUserVinculo');
+  const obrasUnicas = [...new Set(cacheAdmin.alojamentos.map(a => a.Obra).filter(Boolean))];
+
+  let optionsHTML = '<optgroup label="Por Obra Completa (Todos os alojamentos da obra)">';
+  obrasUnicas.forEach(obra => {
+    optionsHTML += `<option value="${obra}">🏗️ Obra: ${obra}</option>`;
+  });
+  optionsHTML += '</optgroup><optgroup label="Por Alojamento Específico">';
+  cacheAdmin.alojamentos.forEach(a => {
+    optionsHTML += `<option value="${a.ID_Alojamento}">🏠 Alojamento: ${a.ID_Alojamento} (${a.Obra})</option>`;
+  });
+  optionsHTML += '</optgroup>';
+  sel.innerHTML = optionsHTML;
+
+  // Lista usuários cadastrados
+  const container = document.getElementById('listaUsuariosAdmin');
+  container.innerHTML = cacheAdmin.usuarios.map(u => `
+    <div class="list-row">
+      <div class="list-row-info">
+        <strong>${u.Login}</strong> (${u.Perfil})<br/>
+        <span style="font-size:0.8rem;">Acesso liberado: <strong>${u.Vinculo}</strong></span>
+      </div>
+    </div>
+  `).join('');
+}
+
+async function salvarUsuarioAdmin() {
+  const login = document.getElementById('admUserLogin').value.trim().toLowerCase();
+  const senha = document.getElementById('admUserSenha').value.trim();
+  const perfil = document.getElementById('admUserPerfil').value;
+  const vinculo = (perfil === 'Administrador') ? 'TODOS' : document.getElementById('admUserVinculo').value;
+
+  if (!login) {
+    alert('Informe o login do usuário.');
+    return;
+  }
+
+  const btn = document.getElementById('btnSalvarUserAdmin');
+  btn.disabled = true;
+  btn.textContent = 'Salvando...';
+
+  try {
+    const res = await fetch(API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({
+        action: 'admin_salvar_usuario',
+        adminLogin: usuarioAtual.login,
+        adminSenha: usuarioAtual.senhaCache,
+        dados: { Login: login, Senha: senha, Perfil: perfil, ObraOuAlojamento: vinculo }
+      })
+    });
+    const json = await res.json();
+    alert(json.message);
+    if (json.status === 'ok') {
+      document.getElementById('admUserLogin').value = '';
+      document.getElementById('admUserSenha').value = '';
+      await carregarPainelAdmin();
+    }
+  } catch (e) {
+    alert('Erro ao salvar usuário.');
+  }
+
+  btn.disabled = false;
+  btn.textContent = '+ Salvar Usuário e Permissão';
+}
+
+/* ================= CHECKLIST E SINCRONIZAÇÃO OFFLINE ================= */
 function preencherCabecalhoAlojamento() {
   const idSel = document.getElementById('selectAlojamento').value;
   const aloj = alojamentosBase.find((a) => String(a.ID_Alojamento) === String(idSel));
@@ -202,7 +481,6 @@ function preencherCabecalhoAlojamento() {
   document.getElementById('cabAlojados').value = aloj.Num_Alojados_Quartos || '';
 }
 
-/* ================= COMPRESSÃO DE IMAGEM (PARA NÃO TRAVAR 4G/OFFLINE) ================= */
 function comprimirImagem(file, maxWidth = 1024, quality = 0.72) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -212,14 +490,12 @@ function comprimirImagem(file, maxWidth = 1024, quality = 0.72) {
         const canvas = document.createElement('canvas');
         let width = img.width;
         let height = img.height;
-
         if (width > maxWidth) {
           height = Math.round((height * maxWidth) / width);
           width = maxWidth;
         }
         canvas.width = width;
         canvas.height = height;
-
         const ctx = canvas.getContext('2d');
         ctx.drawImage(img, 0, 0, width, height);
         resolve(canvas.toDataURL('image/jpeg', quality));
@@ -243,7 +519,6 @@ async function capturarFotoFrontal(event) {
   img.classList.remove('hidden');
 }
 
-/* ================= CHECKLIST DOS 93 ITENS ================= */
 function iniciarChecklist() {
   const idAloj = document.getElementById('selectAlojamento').value;
   const inspetor = document.getElementById('cabInspetor').value.trim();
@@ -271,7 +546,6 @@ function iniciarChecklist() {
     Status_Vistoria: 'Concluída'
   };
 
-  // Inicializa estrutura dos 93 itens se ainda não iniciada
   if (Object.keys(respostasAtuais).length === 0) {
     itensBase.forEach((item) => {
       respostasAtuais[item.Item_Num] = {
@@ -292,7 +566,6 @@ function iniciarChecklist() {
     });
   }
 
-  // Popula filtro de temas
   const temas = [...new Set(itensBase.map((i) => i.Ambiente_Tema).filter(Boolean))];
   const selTema = document.getElementById('filtroTema');
   selTema.innerHTML = `
@@ -307,14 +580,14 @@ function iniciarChecklist() {
     selTema.appendChild(opt);
   });
 
-  document.getElementById('viewHome').classList.add('hidden');
+  esconderTodasTelas();
   document.getElementById('viewChecklist').classList.remove('hidden');
   renderizarItens();
   window.scrollTo(0, 0);
 }
 
 function voltarCabecalho() {
-  document.getElementById('viewChecklist').classList.add('hidden');
+  esconderTodasTelas();
   document.getElementById('viewHome').classList.remove('hidden');
 }
 
@@ -331,7 +604,6 @@ function renderizarItens() {
     if (resp.Resultado) respondidos++;
     if (resp.Resultado === 'NC') totalNC++;
 
-    // Aplica filtro de visualização
     if (filtro === 'PENDENTES' && resp.Resultado !== '') return;
     if (filtro === 'NC' && resp.Resultado !== 'NC') return;
     if (filtro.startsWith('TEMA:') && item.Ambiente_Tema !== filtro.replace('TEMA:', '')) return;
@@ -386,7 +658,6 @@ function renderizarItens() {
     container.appendChild(div);
   });
 
-  // Atualiza barra superior de progresso
   const total = itensBase.length || 93;
   const pct = Math.round((respondidos / total) * 100);
   document.getElementById('txtProgresso').textContent = `Respondidos: ${respondidos} / ${total} (${pct}%)`;
@@ -411,18 +682,15 @@ async function capturarFotoNC(event, itemNum) {
   renderizarItens();
 }
 
-/* ================= VALIDAÇÃO FINAL E FILA OFFLINE ================= */
 async function finalizarVistoria() {
   const listaRespostas = Object.values(respostasAtuais);
 
-  // 1. Verifica se todos os itens foram respondidos
   const naoRespondidos = listaRespostas.filter((r) => !r.Resultado);
   if (naoRespondidos.length > 0) {
-    alert(`Ainda faltam ${naoRespondidos.length} itens sem resposta (C, NC ou NA). Use o filtro "Apenas Pendentes" para localizar.`);
+    alert(`Ainda faltam ${naoRespondidos.length} itens sem resposta (C, NC ou NA).`);
     return;
   }
 
-  // 2. Trava de evidência obrigatória para itens NC
   const ncSemFotoOuDesc = listaRespostas.filter(
     (r) => r.Resultado === 'NC' && (!r.Foto_Evidencia || !r.Observacao_NC.trim())
   );
@@ -432,7 +700,6 @@ async function finalizarVistoria() {
     return;
   }
 
-  // 3. Assinatura
   const assinatura = document.getElementById('cabAssinatura').value.trim();
   if (!assinatura) {
     alert('Preencha o campo de Assinatura / Confirmação do Vistoriador antes de concluir.');
@@ -448,12 +715,11 @@ async function finalizarVistoria() {
     respostas: listaRespostas
   };
 
-  // Salva imediatamente no IndexedDB do celular (garantia contra queda de rede)
   await salvarStore('fila_envio', pacoteVistoria);
   respostasAtuais = {};
   document.getElementById('cabAssinatura').value = '';
 
-  alert('Vistoria salva com sucesso no aparelho! Iniciando envio para a planilha...');
+  alert('Vistoria salva com sucesso! Sincronizando e gerando o PDF...');
   abrirTelaHome();
   await atualizarBadgeFila();
 
@@ -485,13 +751,13 @@ async function sincronizarFila(silencioso = false) {
   if (fila.length === 0) return;
 
   const btn = document.getElementById('btnSincronizarFila');
-  if (btn) { btn.disabled = true; btn.textContent = 'Enviando fotos e respostas...'; }
+  if (btn) { btn.disabled = true; btn.textContent = 'Enviando e gerando PDF...'; }
 
   for (const item of fila) {
     try {
       const res = await fetch(API_URL, {
         method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' }, // Evita preflight CORS no Apps Script
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: JSON.stringify(item)
       });
       const json = await res.json();
@@ -510,6 +776,6 @@ async function sincronizarFila(silencioso = false) {
   if (btn) { btn.disabled = false; btn.textContent = 'Sincronizar Agora'; }
   await atualizarBadgeFila();
   if (!silencioso && (await listarFilaEnvio()).length === 0) {
-    alert('✅ Todas as vistorias e fotos foram sincronizadas com o Google Sheets e Google Drive!');
+    alert('✅ Vistoria sincronizada e Relatório PDF gerado com sucesso!');
   }
 }
